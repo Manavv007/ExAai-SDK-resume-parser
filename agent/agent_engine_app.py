@@ -12,11 +12,14 @@ base64-encoded strings and decoded here.
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 
 class ResumeScreeningApp:
     """Custom Agent Engine application exposing a ``screen`` operation."""
+
+    # RESUME_FETCH_API_KEY_ENV = os.environ["NEXT_PUBLIC_SUPABASE_ANON_KEY"]
 
     def set_up(self) -> None:
         """Run once per instance cold start (heavy init lives here, not __init__)."""
@@ -60,6 +63,8 @@ class ResumeScreeningApp:
         resume_url: str | None = None,
         resume_filename: str = "resume.pdf",
         resume_auth_token: str | None = None,
+        resume_api_key: str | None = None,
+        resume_bearer_token: str | None = None,
         jd_text: str | None = None,
         jd_b64: str | None = None,
         jd_url: str | None = None,
@@ -82,6 +87,11 @@ class ResumeScreeningApp:
                 when not provided.
             resume_auth_token: Optional Bearer token sent as ``Authorization: Bearer
                 <token>`` when fetching an ``https://`` resume_url (ignored for gs://).
+            resume_api_key: Optional API key sent as ``x-api-key`` when fetching an
+                ``https://`` resume_url; defaults to RESUME_FETCH_API_KEY.
+            resume_bearer_token: Optional bearer token sent as ``Authorization:
+                Bearer <token>`` when fetching an ``https://`` resume_url; defaults
+                to RESUME_FETCH_BEARER_TOKEN.
             jd_text: Plain-text job description (provide this OR jd_b64/jd_url).
             jd_b64: Base64-encoded JD file bytes.
             jd_url: https:// or gs:// location of the JD file (fetched server-side).
@@ -90,11 +100,22 @@ class ResumeScreeningApp:
             request_id: Optional trace id; generated when omitted.
         """
         import asyncio
+        import os
 
         from agent.pipeline import run_screening_async
 
+        resume_api_key = (resume_api_key or "").strip() or None
+        resume_bearer_token = (
+            (resume_bearer_token or "").strip() or None
+        )
+
         resume_bytes = self._resolve_bytes(
-            resume_b64, resume_url, label="resume", auth_token=resume_auth_token
+            resume_b64,
+            resume_url,
+            label="resume",
+            auth_token=resume_auth_token,
+            api_key=resume_api_key,
+            bearer_token=resume_bearer_token,
         )
         if resume_bytes is None:
             raise ValueError("Provide either resume_b64 or resume_url.")
@@ -131,6 +152,8 @@ class ResumeScreeningApp:
         *,
         label: str,
         auth_token: str | None = None,
+        api_key: str | None = None,
+        bearer_token: str | None = None,
     ) -> bytes | None:
         """Resolve file bytes from base64 OR a remote URL (base64 takes priority)."""
         import base64
@@ -138,11 +161,25 @@ class ResumeScreeningApp:
         if b64:
             return base64.b64decode(b64)
         if url:
-            return cls._fetch_url_bytes(url, label=label, auth_token=auth_token)
+            return cls._fetch_url_bytes(
+                url,
+                label=label,
+                auth_token=auth_token,
+                api_key=api_key,
+                bearer_token=bearer_token,
+            )
         return None
 
     @classmethod
-    def _fetch_url_bytes(cls, url: str, *, label: str, auth_token: str | None = None) -> bytes:
+    def _fetch_url_bytes(
+        cls,
+        url: str,
+        *,
+        label: str,
+        auth_token: str | None = None,
+        api_key: str | None = None,
+        bearer_token: str | None = None,
+    ) -> bytes:
         """Download bytes from an https:// URL or gs:// URI.
 
         Only https and gs schemes are allowed (basic SSRF hardening). The caller is
@@ -151,6 +188,12 @@ class ResumeScreeningApp:
         ``Authorization: Bearer`` header on https fetches (ignored for gs://, which
         uses Application Default Credentials).
         """
+        import os
+
+        api_key = (api_key or "").strip() or None
+        bearer_token = (
+            (bearer_token or "").strip() or None
+        )
         url = (url or "").strip()
         if url.startswith("gs://"):
             from google.cloud import storage
@@ -164,8 +207,12 @@ class ResumeScreeningApp:
             import httpx
 
             headers = {}
+            if api_key and api_key.strip():
+                headers["x-api-key"] = api_key.strip()
             if auth_token and auth_token.strip():
                 headers["Authorization"] = f"Bearer {auth_token.strip()}"
+            if bearer_token and bearer_token.strip():
+                headers["Authorization"] = f"Bearer {bearer_token.strip()}"
             with httpx.Client(timeout=30.0, follow_redirects=True) as client:
                 resp = client.get(url, headers=headers)
                 resp.raise_for_status()
