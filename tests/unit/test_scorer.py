@@ -423,6 +423,24 @@ def test_normalize_strips_null_processing_time_ms_from_llm_metadata(test_setting
     assert validate_result(normalized) is True
 
 
+def test_normalize_strips_unsupported_sandbox_heuristic_fallback_metadata(test_settings) -> None:
+    fixture = json.loads((FIXTURES / "valid_result_completed.json").read_text(encoding="utf-8"))
+    fixture["metadata"] = {"sandbox_heuristic_fallback": True}
+
+    normalized = normalize_screening_result(
+        fixture,
+        application_id=fixture["application_id"],
+        job_id=fixture["job_id"],
+        resume_text="resume body text",
+        rubric=[],
+        enriched_contents=[],
+        processing_time_ms=None,
+    )
+
+    assert "sandbox_heuristic_fallback" not in normalized["metadata"]
+    assert validate_result(normalized) is True
+
+
 @patch("agent.tools.scorer._generate_json")
 def test_score_screening_no_processing_time_ms_validates(mock_generate, test_settings) -> None:
     """Regression: score_screening with processing_time_ms=None (pipeline mode) must

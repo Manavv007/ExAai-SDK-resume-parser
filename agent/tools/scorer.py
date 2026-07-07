@@ -661,6 +661,10 @@ def normalize_screening_result(
     ):
         metadata["sandbox_heuristic_fallback"] = True
 
+    # The public schema does not allow this field in metadata, so drop it here
+    # even if the internal agent flow sets it for fallback tracking.
+    metadata.pop("sandbox_heuristic_fallback", None)
+
     metadata = compact_metadata(metadata)
 
     screening_status = raw.get("resume_screening_status")
